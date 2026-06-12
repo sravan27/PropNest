@@ -17,11 +17,8 @@ function AcceptInviteContent() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!token) {
-      setStatus('error');
-      setError('No invite token provided');
-      return;
-    }
+    // No token: the render path below shows the invalid-invite card
+    if (!token) return;
 
     async function acceptInvite() {
       try {
