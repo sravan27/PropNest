@@ -2,6 +2,13 @@ import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
 import Stripe from 'https://esm.sh/stripe@14?target=deno';
 import { getServiceClient } from '../_shared/auth.ts';
 
+function latestChargeId(intent: Stripe.PaymentIntent): string | null {
+  const latestCharge = intent.latest_charge;
+  if (!latestCharge) return null;
+  if (typeof latestCharge === 'string') return latestCharge;
+  return latestCharge.id ?? null;
+}
+
 serve(async (req) => {
   if (req.method !== 'POST') {
     return new Response('Method Not Allowed', { status: 405, headers: { 'Allow': 'POST' } });
@@ -35,38 +42,50 @@ serve(async (req) => {
     switch (event.type) {
       case 'payment_intent.succeeded': {
         const intent = event.data.object as Stripe.PaymentIntent;
-        const { error: succErr } = await supabase
+        const { data, error: succErr } = await supabase
           .from('payments')
           .update({
             status: 'succeeded',
-            stripe_charge_id: intent.latest_charge as string,
+            stripe_charge_id: latestChargeId(intent),
           })
-          .eq('stripe_payment_intent_id', intent.id);
-        if (succErr) console.error('Failed to update payment to succeeded:', succErr);
+          .eq('stripe_payment_intent_id', intent.id)
+          .select('id');
+        if (succErr) throw succErr;
+        if (!data?.length) {
+          throw new Error(`No payment row found for PaymentIntent ${intent.id}`);
+        }
         break;
       }
 
       case 'payment_intent.payment_failed': {
         const intent = event.data.object as Stripe.PaymentIntent;
-        const { error: failErr } = await supabase
+        const { data, error: failErr } = await supabase
           .from('payments')
           .update({ status: 'failed' })
-          .eq('stripe_payment_intent_id', intent.id);
-        if (failErr) console.error('Failed to update payment to failed:', failErr);
+          .eq('stripe_payment_intent_id', intent.id)
+          .select('id');
+        if (failErr) throw failErr;
+        if (!data?.length) {
+          throw new Error(`No payment row found for PaymentIntent ${intent.id}`);
+        }
         break;
       }
 
       case 'account.updated': {
         const account = event.data.object as Stripe.Account;
-        const { error: acctErr } = await supabase
+        const { data, error: acctErr } = await supabase
           .from('stripe_accounts')
           .update({
             charges_enabled: account.charges_enabled ?? false,
             payouts_enabled: account.payouts_enabled ?? false,
             details_submitted: account.details_submitted ?? false,
           })
-          .eq('stripe_account_id', account.id);
-        if (acctErr) console.error('Failed to update stripe account:', acctErr);
+          .eq('stripe_account_id', account.id)
+          .select('id');
+        if (acctErr) throw acctErr;
+        if (!data?.length) {
+          throw new Error(`No Stripe account row found for account ${account.id}`);
+        }
         break;
       }
     }

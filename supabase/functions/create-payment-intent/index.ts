@@ -93,7 +93,10 @@ serve(async (req) => {
       stripe_payment_intent_id: intent.id,
     });
 
-    return jsonResponse(req, { client_secret: intent.client_secret });
+    return jsonResponse(req, {
+      client_secret: intent.client_secret,
+      payment_intent_id: intent.id,
+    });
   } catch (err) {
     return errorResponse(req, (err as Error).message, 500);
   }
